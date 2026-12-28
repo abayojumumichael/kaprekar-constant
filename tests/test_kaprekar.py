@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from kaprekar import (
+from kaprekar.reference import (
     KAPREKARS_CONSTANT,
     generate_dataset,
     kaprekar_iterations,

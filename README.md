@@ -38,19 +38,28 @@ integers.
 
 ```text
 kaprekar-constant/
-├── main.ipynb
-├── kaprekar.py
+├── kaprekar/
+│   ├── __init__.py
+│   └── reference.py
 ├── tests/
 │   └── test_kaprekar.py
+├── benchmarks/
+│   ├── __init__.py
+│   └── benchmark.py
+├── notebooks/
+│   ├── analysis.ipynb
+│   └── optimisation.ipynb
 ├── requirements.txt
 ├── README.md
 └── .gitignore
 ```
 
-`kaprekar.py` contains the core routine and exhaustive dataset generator.
-`main.ipynb` imports these functions and presents the statistical analysis
-and visualisations. Core algorithm and dataset regression tests live in
-`tests/test_kaprekar.py`; analysis-specific assertions remain in the notebook.
+`kaprekar/reference.py` contains the reference routine and exhaustive dataset
+generator. `notebooks/analysis.ipynb` imports these functions and presents the
+statistical analysis and visualisations. Core algorithm and dataset regression
+tests live in `tests/test_kaprekar.py`; analysis-specific assertions remain in
+the analysis notebook. The benchmark entry point and optimisation notebook
+are scaffolds for the next stage.
 
 ## Installation
 
@@ -87,13 +96,17 @@ With the virtual environment activated, launch the notebook from
 the project root:
 
 ```bash
-python -m notebook main.ipynb
+python -m notebook notebooks/analysis.ipynb
 ```
 
 In Jupyter, select **Kaprekar (Python 3.15.2)** as the kernel.
 Restart the kernel and run all cells from top to bottom to regenerate
 the dataset, execute the analysis assertions, and display the analysis
 and figures. Save the notebook after execution to retain its outputs.
+
+The setup cells support kernels started in either the project root or the
+`notebooks/` directory. `notebooks/optimisation.ipynb` provides a separate
+workspace for the upcoming benchmarking and optimisation stage.
 
 To stop the notebook server, press `Ctrl+C` in the terminal. Run
 `deactivate` when finished to leave the virtual environment.
@@ -112,6 +125,17 @@ transition counts, and exhaustive coverage of all 8,991 eligible starts.
 It also checks the complete iteration-frequency distribution against the
 established results. Tests use Python's standard-library `unittest` module;
 no additional testing dependency is required.
+
+## Benchmark Entry Point
+
+Run the benchmark module from the project root so package imports resolve:
+
+```bash
+python -m benchmarks.benchmark
+```
+
+The entry point currently imports the reference implementation and `timeit`;
+it does not yet collect timings.
 
 ## Status
 
