@@ -17,6 +17,7 @@ integers.
 - Probability distribution and moment calculations
 - Visualisation of probability mass and cumulative
   distribution functions
+- Arithmetic single-step optimisation with exhaustive equivalence tests
 
 ## Key Findings
 
@@ -40,9 +41,11 @@ integers.
 kaprekar-constant/
 ├── kaprekar/
 │   ├── __init__.py
-│   └── reference.py
+│   ├── reference.py
+│   └── arithmetic.py
 ├── tests/
-│   └── test_kaprekar.py
+│   ├── test_kaprekar.py
+│   └── test_implementations.py
 ├── benchmarks/
 │   ├── __init__.py
 │   └── benchmark.py
@@ -58,8 +61,10 @@ kaprekar-constant/
 generator. `notebooks/analysis.ipynb` imports these functions and presents the
 statistical analysis and visualisations. Core algorithm and dataset regression
 tests live in `tests/test_kaprekar.py`; analysis-specific assertions remain in
-the analysis notebook. The benchmark entry point and optimisation notebook
-are scaffolds for the next stage.
+the analysis notebook. `kaprekar/arithmetic.py` implements the arithmetic
+single-step variant, and `tests/test_implementations.py` checks equivalence
+with the reference across all 10,000 four-digit states, including leading
+zeros. The optimisation notebook is available for recording further analysis.
 
 ## Installation
 
@@ -134,8 +139,23 @@ Run the benchmark module from the project root so package imports resolve:
 python -m benchmarks.benchmark
 ```
 
-The entry point currently imports the reference implementation and `timeit`;
-it does not yet collect timings.
+The runner compares reference and arithmetic single-step implementations:
+
+- **Single step:** input 1234, with 1,000,000 calls per repeat; times are
+  reported in nanoseconds per step.
+- **Batch:** one step for each of the 8,991 eligible starting integers,
+  with 100 batches per repeat; times are reported in milliseconds per batch.
+  This includes iterating over the inputs and constructing an output list.
+
+Both workloads use seven repeats. Tables report the mean and sample standard
+deviation of the per-operation repeat averages, plus speedup relative to the
+reference mean. The standard deviation is not a confidence interval. Input
+generation is outside the timed region; callable overhead is included, and
+`timeit` disables garbage collection during timing. These benchmarks measure
+single-step performance, not complete convergence sequences or notebook runtime.
+
+Python and system details are printed with the results. Compare timings on the
+same machine under similar load; avoid treating one run as a universal speedup.
 
 ## Status
 
