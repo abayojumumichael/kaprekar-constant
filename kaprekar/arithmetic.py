@@ -1,4 +1,19 @@
+"""Arithmetic digit extraction and convergence for four-digit Kaprekar states."""
+
+from kaprekar.reference import KAPREKARS_CONSTANT, validate_input
+
+
 def kaprekar_step_arithmetic(n: int) -> int:
+    """Apply one step to an integer in [0, 9999], without input validation.
+
+    Exactly four digits are extracted, implicitly padding shorter values with
+    leading zeros. Zero and repeated-digit states are valid for this primitive.
+    For sorted digits a >= b >= c >= d, the subtraction is
+    999 * (a - d) + 90 * (b - c).
+
+    Callers must satisfy the input contract. Values outside this range are
+    unsupported; starting-value restrictions belong to the sequence function.
+    """
     digits = []
 
     for _ in range(4):
@@ -10,3 +25,26 @@ def kaprekar_step_arithmetic(n: int) -> int:
     d, c, b, a = digits
 
     return 999 * (a - d) + 90 * (b - c)
+
+
+def kaprekar_sequence_arithmetic(n: int) -> list[int]:
+    """Return the full convergence sequence using the arithmetic step.
+
+    The starting value and terminal 6174 are included; starting at 6174
+    therefore requires zero transitions. Validation and sequence construction
+    follow the reference implementation, with only the step function changed.
+
+    Raises:
+        TypeError: If n is not an integer or is a boolean.
+        ValueError: If n is outside [1000, 9999] or has only one distinct digit.
+    """
+    validate_input(n)
+
+    sequence = [n]
+    successor = n
+
+    while successor != KAPREKARS_CONSTANT:
+        successor = kaprekar_step_arithmetic(successor)
+        sequence.append(successor)
+
+    return sequence
