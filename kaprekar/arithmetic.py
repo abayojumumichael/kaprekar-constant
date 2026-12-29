@@ -3,6 +3,21 @@
 from kaprekar.reference import KAPREKARS_CONSTANT, validate_input
 
 
+def digit_differences(n: int) -> tuple[int, int]:
+    digits = []
+
+    for _ in range(4):
+        n, digit = divmod(n, 10)
+        digits.append(digit)
+
+    digits.sort()
+
+    d, c, b, a = digits
+
+    return a - d, b - c
+
+
+
 def kaprekar_step_arithmetic(n: int) -> int:
     """Apply one step to an integer in [0, 9999], without input validation.
 
@@ -14,17 +29,8 @@ def kaprekar_step_arithmetic(n: int) -> int:
     Callers must satisfy the input contract. Values outside this range are
     unsupported; starting-value restrictions belong to the sequence function.
     """
-    digits = []
-
-    for _ in range(4):
-        n, digit = divmod(n, 10)
-        digits.append(digit)
-
-    digits.sort()
-
-    d, c, b, a = digits
-
-    return 999 * (a - d) + 90 * (b - c)
+    u, v = digit_differences(n)
+    return 999 * u + 90 * v
 
 
 def kaprekar_sequence_arithmetic(n: int) -> list[int]:
