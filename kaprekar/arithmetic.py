@@ -1,9 +1,21 @@
-"""Arithmetic digit extraction and convergence for four-digit Kaprekar states."""
+"""Shared digit differences and arithmetic steps, sequences and iteration counts."""
 
 from kaprekar.reference import KAPREKARS_CONSTANT, validate_input
 
 
 def digit_differences(n: int) -> tuple[int, int]:
+    """Return outer and inner differences from four zero-padded digits.
+
+    For digits sorted as a >= b >= c >= d, return (a - d, b - c).
+    The returned pair (u, v) satisfies 0 <= v <= u <= 9. States whose
+    four padded digits are identical return (0, 0).
+
+    Assumes an integer in [0, 9999]; no input validation is performed.
+    Exactly four divmod operations implicitly supply leading zeros, so
+    intermediate 999 is interpreted as 0999. Values outside the input
+    contract are unsupported. Starting-value restrictions are checked by
+    the public sequence, iteration-count and lookup functions.
+    """
     digits = []
 
     for _ in range(4):
@@ -16,18 +28,16 @@ def digit_differences(n: int) -> tuple[int, int]:
 
     return a - d, b - c
 
-
-
 def kaprekar_step_arithmetic(n: int) -> int:
     """Apply one step to an integer in [0, 9999], without input validation.
 
-    Exactly four digits are extracted, implicitly padding shorter values with
-    leading zeros. Zero and repeated-digit states are valid for this primitive.
-    For sorted digits a >= b >= c >= d, the subtraction is
-    999 * (a - d) + 90 * (b - c).
+    The shared digit_differences helper supplies (u, v) = (a - d, b - c)
+    for sorted digits a >= b >= c >= d, using four-digit zero padding.
+    Descending minus ascending is therefore 999 * u + 90 * v.
+    Zero and repeated-digit states are valid for this primitive.
 
     Callers must satisfy the input contract. Values outside this range are
-    unsupported; starting-value restrictions belong to the sequence function.
+    unsupported. Public sequence and iteration-count functions validate starts.
     """
     u, v = digit_differences(n)
     return 999 * u + 90 * v

@@ -14,6 +14,7 @@ from kaprekar.reference import (
     KAPREKARS_CONSTANT
     )
 from kaprekar.memoised import kaprekar_iterations_remaining
+from kaprekar.lookup import build_lookup_table, kaprekar_iterations_lookup
 
 IMPLEMENTATIONS = {
     "Reference": kaprekar_step,
@@ -120,6 +121,14 @@ def benchmark_iteration_counts() -> None:
     assert warm_results == expected
     assert len(warm_cache) == 8992
 
+    def cold_lookup_batch():
+        table = build_lookup_table()
+        return [kaprekar_iterations_lookup(n, table) for n in valid_inputs]
+
+    warm_table = build_lookup_table()
+    def warm_lookup_batch():
+        return [kaprekar_iterations_lookup(n, warm_table) for n in valid_inputs]
+
     print(f"\nIteration counts: {len(valid_inputs):,} eligible starting integers")
     print(f"{repeat} repeats; {number:,} population batches per repeat")
     print("Includes validation, iteration and output-list construction.")
@@ -130,6 +139,8 @@ def benchmark_iteration_counts() -> None:
         "Arithmetic": arithmetic_batch,
         "Memoised (cold)": cold_cache_batch,
         "Memoised (warm)": warm_cache_batch,
+        "Lookup (cold)": cold_lookup_batch,
+        "Lookup (warm)": warm_lookup_batch
     }
 
     results = {}

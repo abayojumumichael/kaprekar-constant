@@ -4,10 +4,12 @@ from unittest.mock import patch
 import numpy as np
 
 from kaprekar.arithmetic import (
+    digit_differences,
     kaprekar_iterations_arithmetic,
     kaprekar_sequence_arithmetic,
     kaprekar_step_arithmetic,
 )
+from kaprekar.lookup import build_lookup_table, kaprekar_iterations_lookup
 from kaprekar.memoised import kaprekar_iterations_remaining
 from kaprekar.reference import (
     KAPREKARS_CONSTANT,
@@ -207,3 +209,98 @@ class MemoisedEquivalenceTests(unittest.TestCase):
                     kaprekar_iterations_remaining(value, cache)
 
                 self.assertEqual(cache, original)
+
+
+class LookupEquivalenceTests(unittest.TestCase):
+    def test_lookup_iterations_equivalence_for_all_eligible_starts(self):
+        table = build_lookup_table()
+        original = table.copy()
+
+        for value in range(1000, 10000):
+            if len(set(str(value))) == 1:
+                continue
+            with self.subTest(value=value):
+                self.assertEqual(
+                    kaprekar_iterations_lookup(value, table),
+                    kaprekar_iterations(kaprekar_sequence(value)),
+                )
+
+        self.assertEqual(table, original)
+
+    def test_table_covers_reachable_pairs_with_correct_counts(self):
+        table = build_lookup_table()
+        expected_pairs = {
+            digit_differences(n)
+            for n in range(1000, 10000)
+            if len(set(str(n))) > 1
+        }
+        self.assertEqual(len(table), 54)
+        self.assertEqual(set(table), expected_pairs)
+        self.assertNotIn((0, 0), table)
+
+        for (outer, inner), count in table.items():
+            with self.subTest(outer=outer, inner=inner):
+                # Digits (outer, inner, 0, 0) realise this difference pair.
+                representative = 1000 * outer + 100 * inner
+                self.assertEqual(
+                    count, kaprekar_iterations(kaprekar_sequence(representative))
+                )
+
+    def test_fixed_point_exception_for_shared_digit_differences(self):
+        table = build_lookup_table()
+        self.assertEqual(table[(6, 2)], 1)
+
+        for value, expected in [(6174, 0), (7641, 1), (6200, 1)]:
+            with self.subTest(value=value):
+                self.assertEqual(digit_differences(value), (6, 2))
+                self.assertEqual(kaprekar_iterations_lookup(value, table), expected)
+
+        # The fixed point requires no lookup, even if its table entry is absent.
+        self.assertEqual(kaprekar_iterations_lookup(6174, {}), 0)
+
+    def test_known_counts_with_zero_padding_and_worst_case(self):
+        table = build_lookup_table()
+        for value, expected in [(1000, 5), (3524, 3), (1004, 7)]:
+            with self.subTest(value=value):
+                self.assertEqual(kaprekar_iterations_lookup(value, table), expected)
+
+    def test_numpy_integer_starts_match_reference_counts(self):
+        table = build_lookup_table()
+        for value in [1000, 3524, 6174, 7641, 9998]:
+            with self.subTest(value=value):
+                self.assertEqual(
+                    kaprekar_iterations_lookup(np.int64(value), table),
+                    kaprekar_iterations(kaprekar_sequence(value)),
+                )
+
+    def test_invalid_starts_are_rejected_without_mutating_table(self):
+        table = build_lookup_table()
+        original = table.copy()
+        invalid_cases = [
+            (value, ValueError) for value in [-1, 0, 999, 10000]
+        ]
+        invalid_cases.extend(
+            (1111 * digit, ValueError) for digit in range(1, 10)
+        )
+        invalid_cases.extend(
+            (value, TypeError)
+            for value in [1234.0, 1234.5, "1234", None, True, False]
+        )
+
+        for value, exception in invalid_cases:
+            with self.subTest(value=value, value_type=type(value).__name__):
+                with self.assertRaises(exception):
+                    kaprekar_iterations_lookup(value, table)
+                self.assertEqual(table, original)
+
+    def test_missing_pair_raises_without_mutating_table(self):
+        table = build_lookup_table()
+        pair = digit_differences(3524)
+        del table[pair]
+        original = table.copy()
+
+        with self.assertRaises(KeyError) as raised:
+            kaprekar_iterations_lookup(3524, table)
+
+        self.assertEqual(raised.exception.args, (pair,))
+        self.assertEqual(table, original)

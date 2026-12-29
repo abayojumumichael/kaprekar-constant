@@ -19,7 +19,8 @@ integers.
   distribution functions
 - Arithmetic single-step optimisation with exhaustive equivalence tests
 - Memoised iteration counts with an explicit cache contract
-- Arithmetic and memoised cold/warm iteration-count benchmarks
+- A 54-entry digit-difference lookup table with exhaustive equivalence checks
+- Arithmetic, memoised and lookup iteration-count benchmarks
 
 ## Key Findings
 
@@ -45,7 +46,8 @@ kaprekar-constant/
 │   ├── __init__.py
 │   ├── reference.py
 │   ├── arithmetic.py
-│   └── memoised.py
+│   ├── memoised.py
+│   └── lookup.py
 ├── tests/
 │   ├── test_kaprekar.py
 │   └── test_implementations.py
@@ -67,10 +69,12 @@ tests live in `tests/test_kaprekar.py`; analysis-specific assertions remain in
 the analysis notebook. `kaprekar/arithmetic.py` implements the arithmetic
 single-step variant, and `tests/test_implementations.py` checks equivalence
 with the reference across all 10,000 four-digit states, including leading
-zeros. It also checks arithmetic and memoised iteration counts across all
-8,991 eligible starting integers. `kaprekar/memoised.py` caches the remaining
-transition count for each visited state. The optimisation notebook is available
-for recording further analysis.
+zeros. Its shared `digit_differences()` helper supplies the outer and inner
+sorted-digit differences used by both arithmetic steps and lookup queries.
+The tests also check arithmetic, memoised and lookup iteration counts across
+all 8,991 eligible starts. `kaprekar/memoised.py` caches the remaining count
+for each visited state, while `kaprekar/lookup.py` groups starts by their digit
+differences. The optimisation notebook is available for recording further analysis.
 
 ## Memoised Iteration Counts
 
@@ -99,6 +103,39 @@ state `0999`. The fixed point itself requires zero transitions.
 Explicit initialisation makes cache preparation a caller responsibility and
 exposes setup mistakes. A correctly seeded cache is not necessarily warm;
 warmth depends on which additional states have already been computed.
+
+## Digit-Difference Lookup
+
+For sorted digits $a \ge b \ge c \ge d$, define the outer difference
+$u=a-d$ and inner difference $v=b-c$. The next state is
+
+$$
+K(n)=999u+90v.
+$$
+
+The admissible pairs satisfy $1\le u\le9$ and $0\le v\le u$, giving
+$\sum_{u=1}^{9}(u+1)=54$ entries. Each entry stores one transition to the
+successor plus the remaining transitions from that successor. Table construction
+uses a shared memoised cache; queries extract the pair and retrieve its count.
+
+Build the table once and reuse it:
+
+```python
+from kaprekar.lookup import build_lookup_table, kaprekar_iterations_lookup
+
+table = build_lookup_table()
+count = kaprekar_iterations_lookup(3524, table)  # 3
+```
+
+The initial fixed point is an explicit exception: the entry for `(6, 2)` is 1,
+as required by starts such as 7641 and 6200, but starting at 6174 returns 0.
+Starting values use the same validation as the reference implementation.
+
+Queries do not modify the table and trust its stored counts to be correct.
+Use a complete, unmodified table from `build_lookup_table()`; a missing required
+pair raises `KeyError`. The fixed-point case returns zero without consulting
+the table. Four-digit zero padding is preserved by `digit_differences()`,
+including for intermediate `0999` during table construction.
 
 ## Installation
 
@@ -170,9 +207,13 @@ It also checks the established iteration-frequency distribution and:
 - The complete cache's keys and transition-count recurrence, including `0999`.
 - Repeated cache hits without further arithmetic-step evaluation.
 - Known cases, including `6174 → 0` and `7641 → 1` transitions.
+- Lookup equivalence for all eligible starts without changing the table.
+- All 54 reachable difference pairs and their reference-derived counts.
+- Lookup fixed-point handling, leading zeros, worst cases and NumPy inputs.
+- Lookup input rejection and missing-entry errors without table mutation.
 
 All tests use Python's standard-library `unittest` module; no additional testing
-dependency is required. The current suite contains 33 tests.
+dependency is required. The current suite contains 40 tests.
 
 ## Benchmark Entry Point
 
@@ -191,13 +232,15 @@ The runner prints three comparisons to the terminal:
   This includes iterating over the inputs and constructing an output list.
 - **Iteration counts:** one transition count for each of the 8,991 eligible
   starts, with 100 population batches per repeat; times are reported in
-  milliseconds per batch. This compares Arithmetic, Memoised (cold), and
-  Memoised (warm), including validation, iteration and output-list construction.
+  milliseconds per batch. This compares Arithmetic, Memoised (cold),
+  Memoised (warm), Lookup (cold), and Lookup (warm), including validation,
+  iteration and output-list construction.
 
 All workloads use seven repeats. Each table names its speedup baseline:
 **Reference** for the two single-step comparisons and **Arithmetic** for the
-iteration-count comparison. Speedup is the baseline mean divided by the
-implementation mean; values greater than `1.00x` indicate faster execution.
+iteration-count comparison, including the lookup variants. Speedup is the
+baseline mean divided by the implementation mean; values greater than `1.00x`
+indicate faster execution.
 
 Tables report the mean and sample standard deviation of the per-operation
 repeat averages. Since each timed duration is divided by the number of calls,
@@ -213,6 +256,11 @@ For the memoised comparison:
   across all timed batches. Preparation occurs outside the assertion. Timings
   still include starting-value and seed validation, so they are not pure
   dictionary-lookup timings.
+
+For lookup, **cold** includes building a fresh 54-entry table for every population
+batch; **warm** reuses one table constructed before timing. Both include input
+validation, digit-difference extraction, dictionary access and the output list.
+These labels distinguish setup and reuse costs, not hardware cache states.
 
 Input generation and pre-timing correctness checks are outside the timed
 region; callable overhead is included, and `timeit` disables garbage collection
