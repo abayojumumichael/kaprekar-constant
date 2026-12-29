@@ -4,7 +4,13 @@ from kaprekar.arithmetic import (
     kaprekar_sequence_arithmetic,
     kaprekar_step_arithmetic,
 )
-from kaprekar.reference import kaprekar_sequence, kaprekar_step
+from kaprekar.memoised import kaprekar_iterations_remaining
+from kaprekar.reference import (
+    KAPREKARS_CONSTANT,
+    kaprekar_iterations,
+    kaprekar_sequence,
+    kaprekar_step,
+)
 
 
 class ArithmeticEquivalenceTests(unittest.TestCase):
@@ -47,3 +53,17 @@ class ArithmeticEquivalenceTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(exception):
                     kaprekar_sequence_arithmetic(value)
+
+
+class MemoisedEquivalenceTests(unittest.TestCase):
+    def test_memoised_iterations_equivalence_for_all_eligible_starts(self):
+        cache = {KAPREKARS_CONSTANT: 0}
+
+        for value in range(1000, 10000):
+            if len(set(str(value))) == 1:
+                continue
+            with self.subTest(value=value):
+                self.assertEqual(
+                    kaprekar_iterations_remaining(value, cache),
+                    kaprekar_iterations(kaprekar_sequence(value)),
+                )

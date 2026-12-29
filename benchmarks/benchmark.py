@@ -5,9 +5,15 @@ import timeit
 from collections.abc import Callable
 from statistics import mean, stdev
 
-from kaprekar.arithmetic import kaprekar_step_arithmetic
-from kaprekar.reference import kaprekar_step
-
+from kaprekar.arithmetic import (
+    kaprekar_step_arithmetic, 
+    kaprekar_iterations_arithmetic
+    )
+from kaprekar.reference import (
+    kaprekar_step,
+    KAPREKARS_CONSTANT
+    )
+from kaprekar.memoised import kaprekar_iterations_remaining
 
 IMPLEMENTATIONS = {
     "Reference": kaprekar_step,
@@ -81,6 +87,55 @@ def benchmark_batch() -> None:
     _print_results(results, unit="ms/batch", scale=1e3)
 
 
+def benchmark_iteration_counts() -> None:
+    valid_inputs = [
+        n for n in range(1000, 10000) 
+        if len(set(str(n))) > 1
+    ]
+    
+    number, repeat = 100, 7
+
+    def arithmetic_batch():
+        return [kaprekar_iterations_arithmetic(n) for n in valid_inputs]
+
+    def cold_cache_batch():
+        cache = {KAPREKARS_CONSTANT: 0}
+
+        return [kaprekar_iterations_remaining(n, cache) for n in valid_inputs]
+
+    warm_cache = {KAPREKARS_CONSTANT: 0}
+    
+    def warm_cache_batch():
+        return [kaprekar_iterations_remaining(n, warm_cache) for n in valid_inputs]
+
+    expected = arithmetic_batch()
+    assert cold_cache_batch() == expected
+    assert warm_cache_batch() == expected
+    assert len(warm_cache) == 8992
+
+    workloads = {
+    "Arithmetic": arithmetic_batch,
+    "Memoised (cold)": cold_cache_batch,
+    "Memoised (warm)": warm_cache_batch
+    }
+
+    results = {}
+    for name, operation in workloads.items():
+        (average, deviation) = measure(
+            operation=operation,
+            number=number,
+            repeat=repeat,
+        )
+
+        results[name] = (average, deviation)
+    
+        print(
+            f"{name}: "
+            f"{average * 1e3:.2f} ms "
+            f"± {deviation * 1e3:.2f} ms"
+        )
+
+
 if __name__ == "__main__":
     print("Kaprekar step benchmarks")
     print(f"Python: {platform.python_implementation()} {platform.python_version()}")
@@ -92,5 +147,6 @@ if __name__ == "__main__":
         "callable overhead is included."
     )
 
-    benchmark_single_step()
-    benchmark_batch()
+    # benchmark_single_step()
+    # benchmark_batch()
+    benchmark_iteration_counts()

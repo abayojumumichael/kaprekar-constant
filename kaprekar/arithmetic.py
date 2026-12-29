@@ -48,3 +48,16 @@ def kaprekar_sequence_arithmetic(n: int) -> list[int]:
         sequence.append(successor)
 
     return sequence
+
+
+def kaprekar_iterations_arithmetic(n: int) -> int:
+    validate_input(n)
+
+    iterations = 0
+    successor = n
+
+    while successor != KAPREKARS_CONSTANT:
+        successor = kaprekar_step_arithmetic(successor)
+        iterations += 1
+
+    return iterations
