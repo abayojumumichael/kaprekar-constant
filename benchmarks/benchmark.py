@@ -38,9 +38,15 @@ def measure(
 
 
 def _print_results(
-    results: dict[str, tuple[float, float]], *, unit: str, scale: float
+    results: dict[str, tuple[float, float]],
+    *,
+    unit: str,
+    scale: float,
+    baseline: str = "Reference",
 ) -> None:
-    reference_average = results["Reference"][0]
+    baseline_average = results[baseline][0]
+
+    print(f"Speedup baseline: {baseline}")
     print(
         f"{'Implementation':<16} {'Mean (' + unit + ')':>18} "
         f"{'SD (' + unit + ')':>18} {'Speedup':>12}"
@@ -48,7 +54,7 @@ def _print_results(
     print("-" * 67)
 
     for name, (average, deviation) in results.items():
-        speedup = reference_average / average
+        speedup = baseline_average / average
         print(
             f"{name:<16} {average * scale:>18,.2f} "
             f"{deviation * scale:>18,.2f} {speedup:>11.2f}x"
@@ -109,44 +115,52 @@ def benchmark_iteration_counts() -> None:
         return [kaprekar_iterations_remaining(n, warm_cache) for n in valid_inputs]
 
     expected = arithmetic_batch()
+    warm_results = warm_cache_batch()
     assert cold_cache_batch() == expected
-    assert warm_cache_batch() == expected
+    assert warm_results == expected
     assert len(warm_cache) == 8992
 
+    print(f"\nIteration counts: {len(valid_inputs):,} eligible starting integers")
+    print(f"{repeat} repeats; {number:,} population batches per repeat")
+    print("Includes validation, iteration and output-list construction.")
+    print("Cold: fresh seeded cache per batch, shared within that batch.")
+    print("Warm: prepopulated cache reused across all batches.")
+
     workloads = {
-    "Arithmetic": arithmetic_batch,
-    "Memoised (cold)": cold_cache_batch,
-    "Memoised (warm)": warm_cache_batch
+        "Arithmetic": arithmetic_batch,
+        "Memoised (cold)": cold_cache_batch,
+        "Memoised (warm)": warm_cache_batch,
     }
 
     results = {}
     for name, operation in workloads.items():
-        (average, deviation) = measure(
+        results[name] = measure(
             operation=operation,
             number=number,
             repeat=repeat,
         )
 
-        results[name] = (average, deviation)
-    
-        print(
-            f"{name}: "
-            f"{average * 1e3:.2f} ms "
-            f"± {deviation * 1e3:.2f} ms"
-        )
-
+    _print_results(
+        results,
+        unit="ms/batch",
+        scale=1e3,
+        baseline="Arithmetic",
+    )
 
 if __name__ == "__main__":
-    print("Kaprekar step benchmarks")
+    print("Kaprekar step and iteration-count benchmarks")
     print(f"Python: {platform.python_implementation()} {platform.python_version()}")
     print(f"System: {platform.system()} {platform.release()} ({platform.machine()})")
     print("Mean and sample SD are calculated across repeat averages.")
-    print("Speedup = reference mean / implementation mean; greater than 1 is faster.")
+    print(
+        "Speedup = named baseline mean / implementation mean; "
+        "greater than 1 is faster."
+    )
     print(
         "timeit disables garbage collection during timing; "
         "callable overhead is included."
     )
 
-    # benchmark_single_step()
-    # benchmark_batch()
+    benchmark_single_step()
+    benchmark_batch()
     benchmark_iteration_counts()

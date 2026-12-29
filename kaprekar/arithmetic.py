@@ -51,6 +51,11 @@ def kaprekar_sequence_arithmetic(n: int) -> list[int]:
 
 
 def kaprekar_iterations_arithmetic(n: int) -> int:
+    """Count transitions without storing a sequence; validate n as a starting value.
+
+    Starting at 6174 returns zero. Invalid inputs raise TypeError or ValueError
+    through the same validation used by the reference sequence implementation.
+    """
     validate_input(n)
 
     iterations = 0

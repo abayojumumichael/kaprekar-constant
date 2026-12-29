@@ -18,6 +18,8 @@ integers.
 - Visualisation of probability mass and cumulative
   distribution functions
 - Arithmetic single-step optimisation with exhaustive equivalence tests
+- Memoised iteration counts with an explicit cache contract
+- Arithmetic and memoised cold/warm iteration-count benchmarks
 
 ## Key Findings
 
@@ -42,7 +44,8 @@ kaprekar-constant/
 ├── kaprekar/
 │   ├── __init__.py
 │   ├── reference.py
-│   └── arithmetic.py
+│   ├── arithmetic.py
+│   └── memoised.py
 ├── tests/
 │   ├── test_kaprekar.py
 │   └── test_implementations.py
@@ -64,7 +67,38 @@ tests live in `tests/test_kaprekar.py`; analysis-specific assertions remain in
 the analysis notebook. `kaprekar/arithmetic.py` implements the arithmetic
 single-step variant, and `tests/test_implementations.py` checks equivalence
 with the reference across all 10,000 four-digit states, including leading
-zeros. The optimisation notebook is available for recording further analysis.
+zeros. It also checks arithmetic and memoised iteration counts across all
+8,991 eligible starting integers. `kaprekar/memoised.py` caches the remaining
+transition count for each visited state. The optimisation notebook is available
+for recording further analysis.
+
+## Memoised Iteration Counts
+
+The caller creates and owns the cache, then reuses it across starting values:
+
+```python
+from kaprekar.memoised import kaprekar_iterations_remaining
+from kaprekar.reference import KAPREKARS_CONSTANT
+
+cache = {KAPREKARS_CONSTANT: 0}
+count = kaprekar_iterations_remaining(3524, cache)  # 3
+```
+
+The fixed-point entry `{6174: 0}` is required. The seed must be an integer zero,
+including NumPy integer zero, but excluding booleans and floating-point zero.
+Missing or invalid seeds raise `ValueError` rather than being silently repaired.
+Invalid starting values or seeds leave the cache unchanged, even when the
+requested starting value is already cached.
+
+The function stores new counts and intermediate states in the same dictionary.
+Existing cached counts are trusted to be correct; checking the seed does not
+validate the entire cache. Starting from the seed alone, visiting all eligible
+starts produces 8,992 entries: the 8,991 starting integers plus intermediate
+state `0999`. The fixed point itself requires zero transitions.
+
+Explicit initialisation makes cache preparation a caller responsibility and
+exposes setup mistakes. A correctly seeded cache is not necessarily warm;
+warmth depends on which additional states have already been computed.
 
 ## Installation
 
@@ -127,9 +161,18 @@ python -m unittest discover -s tests -v
 
 The suite covers input validation, known sequences, leading-zero handling,
 transition counts, and exhaustive coverage of all 8,991 eligible starts.
-It also checks the complete iteration-frequency distribution against the
-established results. Tests use Python's standard-library `unittest` module;
-no additional testing dependency is required.
+It also checks the established iteration-frequency distribution and:
+
+- Arithmetic iteration counts against reference sequence lengths.
+- Memoised counts with fresh caches, shared caches and reverse input order.
+- Rejection of invalid seeds and starting values without cache mutation.
+- Acceptance of Python and NumPy integer-zero seeds.
+- The complete cache's keys and transition-count recurrence, including `0999`.
+- Repeated cache hits without further arithmetic-step evaluation.
+- Known cases, including `6174 → 0` and `7641 → 1` transitions.
+
+All tests use Python's standard-library `unittest` module; no additional testing
+dependency is required. The current suite contains 33 tests.
 
 ## Benchmark Entry Point
 
@@ -139,23 +182,47 @@ Run the benchmark module from the project root so package imports resolve:
 python -m benchmarks.benchmark
 ```
 
-The runner compares reference and arithmetic single-step implementations:
+The runner prints three comparisons to the terminal:
 
 - **Single step:** input 1234, with 1,000,000 calls per repeat; times are
   reported in nanoseconds per step.
 - **Batch:** one step for each of the 8,991 eligible starting integers,
   with 100 batches per repeat; times are reported in milliseconds per batch.
   This includes iterating over the inputs and constructing an output list.
+- **Iteration counts:** one transition count for each of the 8,991 eligible
+  starts, with 100 population batches per repeat; times are reported in
+  milliseconds per batch. This compares Arithmetic, Memoised (cold), and
+  Memoised (warm), including validation, iteration and output-list construction.
 
-Both workloads use seven repeats. Tables report the mean and sample standard
-deviation of the per-operation repeat averages, plus speedup relative to the
-reference mean. The standard deviation is not a confidence interval. Input
-generation is outside the timed region; callable overhead is included, and
-`timeit` disables garbage collection during timing. These benchmarks measure
-single-step performance, not complete convergence sequences or notebook runtime.
+All workloads use seven repeats. Each table names its speedup baseline:
+**Reference** for the two single-step comparisons and **Arithmetic** for the
+iteration-count comparison. Speedup is the baseline mean divided by the
+implementation mean; values greater than `1.00x` indicate faster execution.
 
-Python and system details are printed with the results. Compare timings on the
-same machine under similar load; avoid treating one run as a universal speedup.
+Tables report the mean and sample standard deviation of the per-operation
+repeat averages. Since each timed duration is divided by the number of calls,
+batch times describe one population batch, not the complete block of 100.
+The standard deviation is not a confidence interval.
+
+For the memoised comparison:
+
+- **Cold:** a fresh `{6174: 0}` cache is created for every batch and shared
+  across the starting integers within that batch. Cache creation and population
+  are timed; it is not a separate fresh cache for every starting integer.
+- **Warm:** a cache is populated with all 8,992 states before timing and reused
+  across all timed batches. Preparation occurs outside the assertion. Timings
+  still include starting-value and seed validation, so they are not pure
+  dictionary-lookup timings.
+
+Input generation and pre-timing correctness checks are outside the timed
+region; callable overhead is included, and `timeit` disables garbage collection
+during timing. Count-only workloads do not construct complete sequences or
+include DataFrame creation, statistical analysis or plotting.
+
+Implementations are measured sequentially in their listed order. Python and
+system details are printed alongside the results. Compare repeated runs on the
+same machine under similar load; a single run does not establish a universal
+speedup. The current runner prints summaries and does not export result files.
 
 ## Status
 
