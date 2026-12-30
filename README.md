@@ -14,9 +14,9 @@ population's transition counts more efficiently.
 
 | Investigation | Result |
 |---|---|
-| Complete-population analysis | **8,991 eligible starting integers**, covering 1000–9999 except the nine repeated-digit values. |
+| Complete-population analysis | **8,991 eligible starting integers**, covering 1000–9999 except the nine integers containing four identical digits. |
 | Mathematical reduction | **54 digit-difference pairs** determine the successor: $K(n)=999(a-d)+90(b-c)$ for sorted digits $a\ge b\ge c\ge d$, enabling a compact lookup table. |
-| Batch performance | **84.97× speedup (~85×)** with warm NumPy lookup: **19.3683 → 0.2279 ms** per complete batch, relative to the non-memoised string-based reference. |
+| Batch performance | **84.97× speedup (98.82% runtime reduction)** using warm NumPy lookup, reducing mean execution time from **19.37ms → 0.228 ms** per complete batch. |
 | Correctness | **52 tests**, including exhaustive equivalence checks across all 8,991 eligible starts for every optimised counter. |
 
 ![Speedups for all eight iteration-count workloads, distinguishing cold and warm memoised, lookup and vectorised implementations. Warm vectorised lookup achieves 84.97 times the reference speed.](docs/images/iteration-count-speedups.png)
@@ -55,7 +55,7 @@ Explore the [convergence analysis](notebooks/analysis.ipynb),
 
 ## Technologies
 
-- Python 3.15.2
+- Python 3.12 and 3.15 (tested on 3.12.16 and 3.15.2)
 - Pandas
 - NumPy
 - Matplotlib
@@ -67,6 +67,9 @@ Explore the [convergence analysis](notebooks/analysis.ipynb),
 
 ```text
 kaprekar-constant/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── kaprekar/
 │   ├── __init__.py
 │   ├── reference.py
@@ -178,33 +181,74 @@ pair raises `KeyError`. The fixed-point case returns zero without consulting
 the table. Four-digit zero padding is preserved by `digit_differences()`,
 including for intermediate `0999` during table construction.
 
+## Vectorised Batch Processing
+
+Compute transition counts for a NumPy array of starting integers:
+
+```python
+import numpy as np
+
+from kaprekar.vectorised import (
+    build_lookup_array,
+    kaprekar_iterations_vectorised,
+)
+
+numbers = np.array([3524, 7641, 6174])
+table = build_lookup_array()
+
+counts = kaprekar_iterations_vectorised(numbers, table)
+
+print(counts)  # [3 1 0]
+```
+
+Build the lookup array once and reuse it across batches to avoid repeated
+table preparation. Queries preserve the input order and do not modify the
+lookup array.
+
 ## Installation
 
-This project is developed using **Python 3.15.2**. Install that
-version before setting up the environment.
+### Python Compatibility
 
-From the project root, create and activate a virtual environment.
+The project was developed using **Python 3.15.2**. Documented support covers
+the following Python version lines, with all **52 tests passing** on the
+verified versions listed:
+
+| Supported Python line | Verified version | Role |
+|---|---|---|
+| 3.12 | 3.12.16 | Additional verified version; CI targets this line |
+| 3.15 | 3.15.2 | Development environment and verified version |
+
+The [CI workflow](.github/workflows/ci.yml) selects Python 3.12 without pinning
+a patch release. The exact 3.12 patch used by CI can therefore differ from
+the locally verified 3.12.16. Python 3.15.2 is the development version, rather
+than a requirement for running the project.
+
+### Environment Setup
+
+From the project root, create and activate a virtual environment. These
+examples use Python 3.12; use `python3.15` or `py -3.15` for the supported
+3.15 line instead.
 
 On macOS or Linux:
 
 ```bash
-python3.15 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 ```
 
 On Windows (PowerShell):
 
 ```powershell
-py -3.15 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-Confirm that `python --version` reports `Python 3.15.2`, then install
-the dependencies and register the environment as a notebook kernel:
+Confirm that `python --version` reports the intended supported interpreter,
+then install the dependencies and register the environment as a notebook kernel:
 
 ```bash
 python -m pip install -r requirements.txt
-python -m ipykernel install --user --name kaprekar --display-name "Kaprekar (Python 3.15.2)"
+python -m ipykernel install --user --name kaprekar --display-name "Kaprekar"
 ```
 
 ## Running the Notebooks
@@ -231,7 +275,7 @@ The notebook loads this file, checks its internal consistency and derives
 comparison tables, figures and summary calculations from it. Running the
 benchmark suite is not required to reproduce its tables and figures.
 
-In either notebook, select **Kaprekar (Python 3.15.2)** as the kernel, then
+In either notebook, select **Kaprekar** as the kernel, then
 restart the kernel and run all cells from top to bottom. Save after execution
 to retain the outputs for viewing on GitHub.
 
@@ -277,6 +321,10 @@ It also checks the established iteration-frequency distribution and:
 All tests use Python's standard-library `unittest` module; no additional testing
 dependency is required. The current suite contains 52 tests.
 
+The [GitHub Actions workflow](.github/workflows/ci.yml) is configured to run
+the same test command on an Ubuntu runner with Python 3.12 for every push
+and pull request.
+
 ## Benchmark Entry Point
 
 To collect new measurements, run the benchmark module from the project root
@@ -316,7 +364,7 @@ For the memoised comparison:
   across the starting integers within that batch. Cache creation and population
   are timed; it is not a separate fresh cache for every starting integer.
 - **Warm:** a cache is populated with all 8,992 states before timing and reused
-  across all timed batches. Preparation occurs outside the assertion. Timings
+  across all timed batches. Cache population occurs outside the timed workload and is performed independently of assertions. Timings
   still include starting-value and seed validation, so they are not pure
   dictionary-lookup timings.
 
