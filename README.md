@@ -1,16 +1,37 @@
 # Kaprekar's Constant
 
-A computational and statistical exploration of
-Kaprekar's constant (6174) using Python.
+A computational investigation of convergence to 6174 and efficient
+batch transition counting in Python.
 
 ## Overview
 
-This project investigates the convergence behaviour of Kaprekar's routine
-across all eligible four-digit integers, then examines how mathematical
-structure, shared convergence paths and numerical computing improve
-iteration-count performance.
+This project determines how many transitions every eligible four-digit
+integer requires to reach Kaprekar's constant, 6174. It then uses mathematical
+structure, shared convergence paths and NumPy to compute the complete
+population's transition counts more efficiently.
 
-## Current Progress
+## Results at a Glance
+
+| Investigation | Result |
+|---|---|
+| Complete-population analysis | **8,991 eligible starting integers**, covering 1000–9999 except the nine repeated-digit values. |
+| Mathematical reduction | **54 digit-difference pairs** determine the successor: $K(n)=999(a-d)+90(b-c)$ for sorted digits $a\ge b\ge c\ge d$, enabling a compact lookup table. |
+| Batch performance | **84.97× speedup (~85×)** with warm NumPy lookup: **19.3683 → 0.2279 ms** per complete batch, relative to the non-memoised string-based reference. |
+| Correctness | **52 tests**, including exhaustive equivalence checks across all 8,991 eligible starts for every optimised counter. |
+
+![Speedups for all eight iteration-count workloads, distinguishing cold and warm memoised, lookup and vectorised implementations. Warm vectorised lookup achieves 84.97 times the reference speed.](docs/images/iteration-count-speedups.png)
+
+The figure uses the [saved benchmark results](benchmarks/results/iteration_counts.csv).
+Warm workloads reuse prepared state. Input-array construction is outside timing;
+validation and output conversion to Python lists are included. These are
+workload-specific results; timing boundaries and historical metadata limitations
+are explained in the [performance investigation](notebooks/optimisation.ipynb).
+
+Explore the [convergence analysis](notebooks/analysis.ipynb),
+[optimisation investigation](notebooks/optimisation.ipynb) and
+[implementation tests](tests/test_implementations.py).
+
+## Investigation Coverage
 
 - Implementation of Kaprekar's routine
 - Exhaustive generation of 8,991 valid starting values
@@ -26,7 +47,7 @@ iteration-count performance.
 - A performance investigation using exported results, with cold/warm comparisons,
   runtime variability, speedup visualisations and explicit measurement limitations
 
-## Key Findings
+## Convergence Statistics
 
 - Mean iteration count: 4.679
 - Median iteration count: 5
@@ -61,6 +82,9 @@ kaprekar-constant/
 │   ├── benchmark.py
 │   └── results/
 │       └── iteration_counts.csv
+├── docs/
+│   └── images/
+│       └── iteration-count-speedups.png
 ├── notebooks/
 │   ├── analysis.ipynb
 │   └── optimisation.ipynb
