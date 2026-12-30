@@ -1,5 +1,7 @@
 # Kaprekar's Constant
 
+[![CI](https://github.com/abayojumumichael/kaprekar-constant/actions/workflows/ci.yml/badge.svg)](https://github.com/abayojumumichael/kaprekar-constant/actions/workflows/ci.yml)
+
 A computational investigation of convergence to 6174 and efficient
 batch transition counting in Python.
 
@@ -17,7 +19,7 @@ population's transition counts more efficiently.
 | Complete-population analysis | **8,991 eligible starting integers**, covering 1000–9999 except the nine integers containing four identical digits. |
 | Mathematical reduction | **54 digit-difference pairs** determine the successor: $K(n)=999(a-d)+90(b-c)$ for sorted digits $a\ge b\ge c\ge d$, enabling a compact lookup table. |
 | Batch performance | **84.97× speedup (98.82% runtime reduction)** using warm NumPy lookup, reducing mean execution time from **19.37ms → 0.228 ms** per complete batch. |
-| Correctness | **52 tests**, including exhaustive equivalence checks across all 8,991 eligible starts for every optimised counter. |
+| Correctness | **58 tests**, including exhaustive equivalence checks across all 8,991 eligible starts for every optimised counter and benchmark-export checks. |
 
 ![Speedups for all eight iteration-count workloads, distinguishing cold and warm memoised, lookup and vectorised implementations. Warm vectorised lookup achieves 84.97 times the reference speed.](docs/images/iteration-count-speedups.png)
 
@@ -46,6 +48,7 @@ Explore the [convergence analysis](notebooks/analysis.ipynb),
 - Comparative iteration-count benchmarks using a string-based reference baseline
 - A performance investigation using exported results, with cold/warm comparisons,
   runtime variability, speedup visualisations and explicit measurement limitations
+- Benchmark exports retaining individual repeats, environment details and Git provenance
 
 ## Convergence Statistics
 
@@ -79,7 +82,8 @@ kaprekar-constant/
 │   └── vectorised.py
 ├── tests/
 │   ├── test_kaprekar.py
-│   └── test_implementations.py
+│   ├── test_implementations.py
+│   └── test_benchmarks.py
 ├── benchmarks/
 │   ├── __init__.py
 │   ├── benchmark.py
@@ -209,14 +213,14 @@ lookup array.
 
 ### Python Compatibility
 
-The project was developed using **Python 3.15.2**. Documented support covers
-the following Python version lines, with all **52 tests passing** on the
-verified versions listed:
+The project was developed using **Python 3.15.2**. The 52 algorithm tests have
+passed on both verified versions below. The full suite now includes six
+benchmark measurement/export tests, verified locally on Python 3.15.2.
 
 | Supported Python line | Verified version | Role |
 |---|---|---|
-| 3.12 | 3.12.16 | Additional verified version; CI targets this line |
-| 3.15 | 3.15.2 | Development environment and verified version |
+| 3.12 | 3.12.16 | Algorithm tests verified; CI targets this line |
+| 3.15 | 3.15.2 | Development environment; full 58-test suite verified |
 
 The [CI workflow](.github/workflows/ci.yml) selects Python 3.12 without pinning
 a patch release. The exact 3.12 patch used by CI can therefore differ from
@@ -319,7 +323,10 @@ It also checks the established iteration-frequency distribution and:
   shape, four-digit bounds and repeated-digit rejection.
 
 All tests use Python's standard-library `unittest` module; no additional testing
-dependency is required. The current suite contains 52 tests.
+dependency is required. The current suite contains 58 tests: 52 algorithm
+tests and six benchmark tests. The latter check repeat normalisation,
+summary reconstruction, exported settings and file hashes, unavailable Git
+metadata, and a small end-to-end run covering all eight count workloads.
 
 The [GitHub Actions workflow](.github/workflows/ci.yml) is configured to run
 the same test command on an Ubuntu runner with Python 3.12 for every push
@@ -393,11 +400,21 @@ speedup.
 
 ### Exported Iteration-Count Results
 
-After printing its summaries, the runner writes the eight iteration-count
-results to [benchmarks/results/iteration_counts.csv](benchmarks/results/iteration_counts.csv).
-It creates the directory if needed and **overwrites the previous CSV**.
-Only the iteration-count comparison is exported; the single-step and one-step
-batch comparisons remain terminal output.
+After printing its summaries, the runner writes three files under
+`benchmarks/results/`, creating the directory if needed and **overwriting
+the previous files**:
+
+- `iteration_counts.csv`: the eight iteration-count summaries, preserving
+  the existing schema used by the optimisation notebook.
+- `iteration_counts_repeats.csv`: one row per implementation and repeat
+  (56 rows with the default eight workloads and seven repeats).
+- `iteration_counts_metadata.json`: the environment, run configuration,
+  UTC start/completion timestamps and Git provenance for that run.
+
+Only the iteration-count comparison is exported; the single-step and
+one-step batch comparisons remain terminal output.
+
+The [summary CSV](benchmarks/results/iteration_counts.csv) retains its columns:
 
 | Column | Description |
 |---|---|
@@ -413,12 +430,39 @@ The [optimisation notebook](notebooks/optimisation.ipynb) reads these results
 and keeps cold and warm workloads distinct. Runtime error bars show one
 sample standard deviation; they are not confidence intervals.
 
-The saved CSV supports reproduction of the analysis, but does not record raw
-repetitions, repetition counts, software versions or hardware details. The
-settings above describe the current runner; printed Python and system details
-are not retained in the export. Reproducing the original timing conditions is
-therefore limited by missing historical metadata. No speedup uncertainty
-intervals or memory measurements are inferred from the saved results.
+The repeat CSV records:
+
+| Column | Description |
+|---|---|
+| `implementation`, `cache_state`, `batch_size` | Match the corresponding summary row |
+| `repeat_index` | One-based repeat number within the workload |
+| `batches_per_repeat` | Number of complete population batches timed in that repeat |
+| `elapsed_s` | Raw elapsed seconds for the entire repeat |
+| `ms_per_batch` | `elapsed_s / batches_per_repeat * 1000` |
+
+The mean and sample SD can be recomputed from each workload's `ms_per_batch`
+values. Repeats with the same index across different implementations are
+measured sequentially; their indices do not imply paired or randomised trials.
+
+The metadata JSON retains Python implementation/version, NumPy version,
+operating-system details, processor, architecture, logical CPU count and
+physical RAM where available. Unavailable details are `null`. It also records
+the full Git commit SHA and whether the working tree was dirty before timing;
+a dirty run's SHA identifies its base commit, not a complete snapshot of
+uncommitted changes. Git fields are `null` when Git information is unavailable.
+
+Run settings include the actual repeat count, batches per repeat, population
+size, implementation order, reference baseline, timer and timing boundaries.
+Metadata collection and file writing occur outside the timed workloads.
+SHA-256 hashes bind the two CSVs to their metadata so mismatched files can be
+detected. Keep all three files together when retaining a new benchmark run.
+
+The historical CSV used by the current notebook outputs and README figure
+predates these sidecars. Its original repeats and environment cannot be
+recovered; new metadata is recorded only when collecting new timings.
+No historical metadata, speedup uncertainty intervals or application memory
+measurements are inferred from that snapshot. Recorded physical RAM describes
+the machine, rather than memory consumed by an implementation.
 
 ## Status
 

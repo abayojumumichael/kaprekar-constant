@@ -1,9 +1,14 @@
 """Compare single-step and full-population iteration-count implementations."""
 
 import csv
+import hashlib
+import json
+import os
 import platform
+import subprocess
 import timeit
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean, stdev
 
@@ -32,20 +37,24 @@ def measure(
     operation: Callable[[], object],
     number: int,
     repeat: int = 7,
-) -> tuple[float, float]:
-    """Return mean and sample SD of per-operation times, in seconds.
+) -> tuple[float, float, list[float]]:
+    """Return per-operation mean and sample SD, plus raw repeat durations.
 
-    Each repeat times ``number`` operations. The SD describes variation
-    between repeat averages, not variation between individual operations.
+    All times are seconds. Each raw duration covers ``number`` operations;
+    the mean and SD use durations divided by ``number``. The SD describes
+    variation between repeat averages, not individual operations.
     """
+    if number < 1 or repeat < 2:
+        raise ValueError("number must be positive and repeat must be at least 2")
+
     timings = timeit.repeat(stmt=operation, number=number, repeat=repeat)
     timings_per_call = [duration / number for duration in timings]
 
-    return mean(timings_per_call), stdev(timings_per_call)
+    return mean(timings_per_call), stdev(timings_per_call), timings
 
 
 def _print_results(
-    results: dict[str, tuple[float, float]],
+    results: dict[str, tuple[float, float, list[float]]],
     *,
     unit: str,
     scale: float,
@@ -61,7 +70,7 @@ def _print_results(
     )
     print("-" * (label_width + 51))
 
-    for name, (average, deviation) in results.items():
+    for name, (average, deviation, _) in results.items():
         speedup = baseline_average / average
         print(
             f"{name:<{label_width}} {average * scale:>18,.4f} "
@@ -69,28 +78,122 @@ def _print_results(
         )
 
 
+def _hardware_details() -> dict[str, object]:
+    """Return available hardware details, using null for unavailable values."""
+    processor = platform.processor() or None
+    if platform.system() == "Darwin":
+        try:
+            processor = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                check=True, capture_output=True, text=True, timeout=5,
+            ).stdout.strip() or processor
+        except (OSError, subprocess.SubprocessError):
+            pass
+    elif platform.system() == "Linux":
+        try:
+            for line in Path("/proc/cpuinfo").read_text().splitlines():
+                key, separator, value = line.partition(":")
+                if separator and key.strip() in ("model name", "Hardware"):
+                    processor = value.strip() or processor
+                    break
+        except OSError:
+            pass
+
+    memory_bytes = None
+    try:
+        pages = os.sysconf("SC_PHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        if pages > 0 and page_size > 0:
+            memory_bytes = pages * page_size
+    except (AttributeError, OSError, ValueError):
+        pass
+
+    return {
+        "architecture": platform.machine() or None,
+        "processor": processor,
+        "logical_cpu_count": os.cpu_count(),
+        "physical_memory_bytes": memory_bytes,
+    }
+
+
+def _collect_metadata() -> dict[str, object]:
+    """Capture the environment and Git state before timing starts."""
+    commit_sha = None
+    working_tree_dirty = None
+    repository = Path(__file__).resolve().parent.parent
+    try:
+        commit_sha = subprocess.run(
+            ["git", "-C", str(repository), "rev-parse", "--verify", "HEAD"],
+            check=True, capture_output=True, text=True, timeout=5,
+        ).stdout.strip() or None
+        status = subprocess.run(
+            ["git", "-C", str(repository), "status", "--porcelain"],
+            check=True, capture_output=True, text=True, timeout=5,
+        )
+        working_tree_dirty = bool(status.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    return {
+        "schema_version": 1,
+        "started_at_utc": datetime.now(UTC).isoformat(),
+        "git": {
+            "commit_sha": commit_sha,
+            "working_tree_dirty": working_tree_dirty,
+        },
+        "environment": {
+            "python_implementation": platform.python_implementation(),
+            "python_version": platform.python_version(),
+            "numpy_version": np.__version__,
+            "operating_system": {
+                "system": platform.system(),
+                "release": platform.release(),
+                "version": platform.version(),
+            },
+            "hardware": _hardware_details(),
+        },
+    }
+
+
 def _export_iteration_counts(
-    results: dict[str, tuple[float, float]],
+    results: dict[str, tuple[float, float, list[float]]],
     *,
     batch_size: int,
+    number: int,
+    repeat: int,
+    metadata: dict[str, object],
     output_path: Path,
 ) -> None:
-    """Write measured means and sample SDs to CSV, replacing the previous file.
+    """Write summary CSV, individual-repeat CSV and run-metadata JSON.
 
-    Input timings are seconds per batch; exported timings are milliseconds
-    per batch. Numeric values retain full precision rather than display rounding.
+    Preserve the existing summary schema. Raw durations cover ``number``
+    batches; normalised repeat and summary timings are milliseconds per batch.
+    Replace all three files and bind the CSVs to metadata with SHA-256 hashes.
     """
+    if any(len(timings) != repeat for _, _, timings in results.values()):
+        raise ValueError("repeat count does not match the recorded measurements")
+
     reference_average = results["Reference"][0]
+    repeats_path = output_path.with_name(f"{output_path.stem}_repeats.csv")
+    metadata_path = output_path.with_name(f"{output_path.stem}_metadata.json")
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with output_path.open("w", newline="", encoding="utf-8") as stream:
+    with (
+        output_path.open("w", newline="", encoding="utf-8") as stream,
+        repeats_path.open("w", newline="", encoding="utf-8") as repeats_stream,
+    ):
         writer = csv.DictWriter(stream, fieldnames=[
             "implementation", "cache_state", "batch_size", "mean_ms", "std_ms",
             "speedup",
         ])
         writer.writeheader()
+        repeats_writer = csv.DictWriter(repeats_stream, fieldnames=[
+            "implementation", "cache_state", "batch_size", "repeat_index",
+            "batches_per_repeat", "elapsed_s", "ms_per_batch",
+        ])
+        repeats_writer.writeheader()
 
-        for label, (average, deviation) in results.items():
+        for label, (average, deviation, timings) in results.items():
             if label.endswith(" (cold)"):
                 implementation = label.removesuffix(" (cold)")
                 cache_state = "cold"
@@ -109,6 +212,47 @@ def _export_iteration_counts(
                 "std_ms": deviation * 1e3,
                 "speedup": reference_average / average,
             })
+
+            for repeat_index, elapsed in enumerate(timings, start=1):
+                repeats_writer.writerow({
+                    "implementation": implementation,
+                    "cache_state": cache_state,
+                    "batch_size": batch_size,
+                    "repeat_index": repeat_index,
+                    "batches_per_repeat": number,
+                    "elapsed_s": elapsed,
+                    "ms_per_batch": elapsed / number * 1e3,
+                })
+
+    run_metadata = {
+        **metadata,
+        "completed_at_utc": datetime.now(UTC).isoformat(),
+        "benchmark": {
+            "workload": "iteration_counts",
+            "batch_size": batch_size,
+            "repeat_count": repeat,
+            "batches_per_repeat": number,
+            "baseline": "Reference",
+            "implementation_order": list(results),
+            "timer": timeit.default_timer.__name__,
+            "garbage_collection_enabled_during_timing": False,
+            "input_preparation_timed": False,
+            "output_format": "Python list",
+        },
+        "files": {
+            "summary_csv": {
+                "name": output_path.name,
+                "sha256": hashlib.sha256(output_path.read_bytes()).hexdigest(),
+            },
+            "repeats_csv": {
+                "name": repeats_path.name,
+                "sha256": hashlib.sha256(repeats_path.read_bytes()).hexdigest(),
+            },
+        },
+    }
+    metadata_path.write_text(
+        json.dumps(run_metadata, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
 
 
 def benchmark_single_step() -> None:
@@ -143,11 +287,15 @@ def benchmark_batch() -> None:
     _print_results(results, unit="ms/batch", scale=1e3)
 
 
-def benchmark_iteration_counts() -> None:
+def benchmark_iteration_counts(
+    *,
+    number: int = 100,
+    repeat: int = 7,
+    output_path: Path | None = None,
+) -> None:
+    """Compare and export all count workloads; allow smaller verification runs."""
     valid_inputs = [n for n in range(1000, 10000) if len(set(str(n))) > 1]
     input_array = np.array(valid_inputs, dtype=np.int64)
-
-    number, repeat = 100, 7
 
     def reference_batch():
         return [kaprekar_iterations_reference(n) for n in valid_inputs]
@@ -216,6 +364,7 @@ def benchmark_iteration_counts() -> None:
     if len(warm_cache) != 8992:
         raise RuntimeError("warm memoised cache is not fully populated")
 
+    metadata = _collect_metadata()
     results = {}
     for name, operation in workloads.items():
         results[name] = measure(
@@ -230,11 +379,19 @@ def benchmark_iteration_counts() -> None:
         scale=1e3,
         baseline="Reference",
     )
-    output_path = Path(__file__).resolve().parent / "results" / "iteration_counts.csv"
+    if output_path is None:
+        output_path = Path(__file__).resolve().parent / "results" / "iteration_counts.csv"
     _export_iteration_counts(
-        results, batch_size=len(valid_inputs), output_path=output_path
+        results,
+        batch_size=len(valid_inputs),
+        number=number,
+        repeat=repeat,
+        metadata=metadata,
+        output_path=output_path,
     )
     print(f"\nSaved iteration-count results: {output_path}")
+    print(f"Saved individual repeats: {output_path.stem}_repeats.csv")
+    print(f"Saved run metadata: {output_path.stem}_metadata.json")
 
 
 if __name__ == "__main__":
