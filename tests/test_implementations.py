@@ -17,6 +17,10 @@ from kaprekar.reference import (
     kaprekar_sequence,
     kaprekar_step,
 )
+from kaprekar.vectorised import (
+    build_lookup_array,
+    kaprekar_iterations_vectorised,
+)
 
 
 class ArithmeticEquivalenceTests(unittest.TestCase):
@@ -304,3 +308,62 @@ class LookupEquivalenceTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.args, (pair,))
         self.assertEqual(table, original)
+
+
+class VectorisedEquivalenceTests(unittest.TestCase):
+    def test_vectorised_equivalence(self):
+        valid_inputs = [
+            n for n in range(1000, 10000)
+            if len(set(str(n))) > 1
+        ]
+
+        numbers = np.array(valid_inputs)
+        table = build_lookup_array()
+        expected = [kaprekar_iterations_arithmetic(n) for n in valid_inputs]
+
+        actual = kaprekar_iterations_vectorised(numbers, table)
+
+        np.testing.assert_array_equal(actual, expected)
+
+    def test_known_counts_include_fixed_point(self):
+        numbers = np.array([1234, 6174])
+        table = build_lookup_array()
+
+        actual = kaprekar_iterations_vectorised(numbers, table)
+
+        np.testing.assert_array_equal(actual, [3, 0])
+
+    def test_rejects_repeated_digit_value_in_batch(self):
+        numbers = np.array([1234, 1111])
+        table = build_lookup_array()
+
+        with self.assertRaises(ValueError):
+            kaprekar_iterations_vectorised(numbers, table)
+
+    def test_rejects_numbers_below_four_digit_range(self):
+        numbers = np.array([999])
+        table = build_lookup_array()
+
+        with self.assertRaises(ValueError):
+            kaprekar_iterations_vectorised(numbers, table)
+
+    def test_rejects_numbers_above_four_digit_range(self):
+        numbers = np.array([10000])
+        table = build_lookup_array()
+
+        with self.assertRaises(ValueError):
+            kaprekar_iterations_vectorised(numbers, table)
+
+    def test_rejects_non_integer_dtype(self):
+        numbers = np.array([1234.5])
+        table = build_lookup_array()
+
+        with self.assertRaises(TypeError):
+            kaprekar_iterations_vectorised(numbers, table)
+
+    def test_rejects_multidimensional_input(self):
+        numbers = np.array([[1234, 5678]])
+        table = build_lookup_array()
+
+        with self.assertRaises(ValueError):
+            kaprekar_iterations_vectorised(numbers, table)
