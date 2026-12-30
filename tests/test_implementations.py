@@ -14,6 +14,7 @@ from kaprekar.memoised import kaprekar_iterations_remaining
 from kaprekar.reference import (
     KAPREKARS_CONSTANT,
     kaprekar_iterations,
+    kaprekar_iterations_reference,
     kaprekar_sequence,
     kaprekar_step,
 )
@@ -21,6 +22,85 @@ from kaprekar.vectorised import (
     build_lookup_array,
     kaprekar_iterations_vectorised,
 )
+
+
+class ReferenceEquivalenceTests(unittest.TestCase):
+    def test_reference_counts_match_sequences_for_all_eligible_starts(self):
+        for value in range(1000, 10000):
+            if len(set(str(value))) == 1:
+                continue
+            with self.subTest(value=value):
+                self.assertEqual(
+                    kaprekar_iterations_reference(value),
+                    kaprekar_iterations(kaprekar_sequence(value)),
+                )
+
+    def test_all_count_implementations_match_reference_exhaustively(self):
+        starts = [n for n in range(1000, 10000) if len(set(str(n))) > 1]
+        expected = [kaprekar_iterations_reference(n) for n in starts]
+        cache = {KAPREKARS_CONSTANT: 0}
+        table = build_lookup_table()
+        lookup_array = build_lookup_array()
+
+        results = {
+            "Arithmetic": [kaprekar_iterations_arithmetic(n) for n in starts],
+            "Memoised": [kaprekar_iterations_remaining(n, cache) for n in starts],
+            "Lookup": [kaprekar_iterations_lookup(n, table) for n in starts],
+            "Vectorised": kaprekar_iterations_vectorised(
+                np.array(starts, dtype=np.int64), lookup_array
+            ).tolist(),
+        }
+        for name, actual in results.items():
+            with self.subTest(implementation=name):
+                self.assertEqual(actual, expected)
+
+    def test_known_counts_and_numpy_integer_input(self):
+        for value, expected in [
+            (6174, 0), (1234, 3), (3524, 3), (1000, 5), (7641, 1),
+            (1004, 7), (np.int64(3524), 3),
+        ]:
+            with self.subTest(value=value):
+                actual = kaprekar_iterations_reference(value)
+                self.assertEqual(actual, expected)
+                self.assertIs(type(actual), int)
+
+    def test_validation_errors_are_consistent_across_implementations(self):
+        cache = {KAPREKARS_CONSTANT: 0}
+        table = build_lookup_table()
+        lookup_array = build_lookup_array()
+        implementations = {
+            "Reference": kaprekar_iterations_reference,
+            "Arithmetic": kaprekar_iterations_arithmetic,
+            "Memoised": lambda n: kaprekar_iterations_remaining(n, cache),
+            "Lookup": lambda n: kaprekar_iterations_lookup(n, table),
+            "Vectorised": lambda n: kaprekar_iterations_vectorised(
+                np.array([n]), lookup_array
+            ),
+        }
+        invalid_cases = [
+            (n, ValueError) for n in [-1, 0, 999, 10000]
+        ]
+        invalid_cases.extend((1111 * digit, ValueError) for digit in range(1, 10))
+        invalid_cases.extend(
+            (n, TypeError) for n in [1234.0, 1234.5, "1234", None, True, False]
+        )
+        for value, exception in invalid_cases:
+            for name, implementation in implementations.items():
+                with self.subTest(value=value, implementation=name):
+                    with self.assertRaises(exception):
+                        implementation(value)
+
+    def test_reference_counter_uses_step_without_sequence_or_cache(self):
+        with (
+            patch(
+                "kaprekar.reference.kaprekar_sequence",
+                side_effect=AssertionError("counter must not construct a sequence"),
+            ),
+            patch("kaprekar.reference.kaprekar_step", wraps=kaprekar_step) as step,
+        ):
+            for _ in range(2):
+                self.assertEqual(kaprekar_iterations_reference(3524), 3)
+            self.assertEqual(step.call_count, 6)
 
 
 class ArithmeticEquivalenceTests(unittest.TestCase):

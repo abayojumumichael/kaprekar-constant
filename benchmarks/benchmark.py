@@ -1,21 +1,23 @@
-"""Compare reference and arithmetic steps using two fixed workloads."""
+"""Compare single-step and full-population iteration-count implementations."""
 
 import platform
 import timeit
-import numpy as np
 from collections.abc import Callable
 from statistics import mean, stdev
 
+import numpy as np
+
 from kaprekar.arithmetic import (
-    kaprekar_step_arithmetic, 
-    kaprekar_iterations_arithmetic
-    )
-from kaprekar.reference import (
-    kaprekar_step,
-    KAPREKARS_CONSTANT
-    )
-from kaprekar.memoised import kaprekar_iterations_remaining
+    kaprekar_iterations_arithmetic,
+    kaprekar_step_arithmetic,
+)
 from kaprekar.lookup import build_lookup_table, kaprekar_iterations_lookup
+from kaprekar.memoised import kaprekar_iterations_remaining
+from kaprekar.reference import (
+    KAPREKARS_CONSTANT,
+    kaprekar_iterations_reference,
+    kaprekar_step,
+)
 from kaprekar.vectorised import build_lookup_array, kaprekar_iterations_vectorised
 
 IMPLEMENTATIONS = {
@@ -48,19 +50,20 @@ def _print_results(
     baseline: str = "Reference",
 ) -> None:
     baseline_average = results[baseline][0]
+    label_width = max(16, max(len(name) for name in results))
 
     print(f"Speedup baseline: {baseline}")
     print(
-        f"{'Implementation':<16} {'Mean (' + unit + ')':>18} "
+        f"{'Implementation':<{label_width}} {'Mean (' + unit + ')':>18} "
         f"{'SD (' + unit + ')':>18} {'Speedup':>12}"
     )
-    print("-" * 67)
+    print("-" * (label_width + 51))
 
     for name, (average, deviation) in results.items():
         speedup = baseline_average / average
         print(
-            f"{name:<16} {average * scale:>18,.2f} "
-            f"{deviation * scale:>18,.2f} {speedup:>11.2f}x"
+            f"{name:<{label_width}} {average * scale:>18,.4f} "
+            f"{deviation * scale:>18,.4f} {speedup:>11.2f}x"
         )
 
 
@@ -97,13 +100,13 @@ def benchmark_batch() -> None:
 
 
 def benchmark_iteration_counts() -> None:
-    valid_inputs = [
-        n for n in range(1000, 10000) 
-        if len(set(str(n))) > 1
-    ]
+    valid_inputs = [n for n in range(1000, 10000) if len(set(str(n))) > 1]
     input_array = np.array(valid_inputs, dtype=np.int64)
-    
+
     number, repeat = 100, 7
+
+    def reference_batch():
+        return [kaprekar_iterations_reference(n) for n in valid_inputs]
 
     def arithmetic_batch():
         return [kaprekar_iterations_arithmetic(n) for n in valid_inputs]
@@ -114,21 +117,16 @@ def benchmark_iteration_counts() -> None:
         return [kaprekar_iterations_remaining(n, cache) for n in valid_inputs]
 
     warm_cache = {KAPREKARS_CONSTANT: 0}
-    
+
     def warm_cache_batch():
         return [kaprekar_iterations_remaining(n, warm_cache) for n in valid_inputs]
-
-    expected = arithmetic_batch()
-    warm_results = warm_cache_batch()
-    assert cold_cache_batch() == expected
-    assert warm_results == expected
-    assert len(warm_cache) == 8992
 
     def cold_lookup_batch():
         table = build_lookup_table()
         return [kaprekar_iterations_lookup(n, table) for n in valid_inputs]
 
     warm_table = build_lookup_table()
+
     def warm_lookup_batch():
         return [kaprekar_iterations_lookup(n, warm_table) for n in valid_inputs]
 
@@ -137,16 +135,25 @@ def benchmark_iteration_counts() -> None:
         return kaprekar_iterations_vectorised(input_array, lookup_array).tolist()
 
     warm_lookup_array = build_lookup_array()
+
     def warm_vectorised_batch():
         return kaprekar_iterations_vectorised(input_array, warm_lookup_array).tolist()
 
     print(f"\nIteration counts: {len(valid_inputs):,} eligible starting integers")
     print(f"{repeat} repeats; {number:,} population batches per repeat")
-    print("Includes validation, iteration and output-list construction.")
-    print("Cold: fresh seeded cache per batch, shared within that batch.")
-    print("Warm: prepopulated cache reused across all batches.")
+    print(
+        "Every implementation returns a count list; "
+        "validation and conversion are timed."
+    )
+    print("Inputs, including the NumPy array, are prepared outside timing.")
+    print(
+        "Memoised cold: fresh seeded cache per batch; "
+        "warm: prepopulated cache reused."
+    )
+    print("Lookup/vectorised cold: table built per batch; warm: prebuilt table reused.")
 
     workloads = {
+        "Reference": reference_batch,
         "Arithmetic": arithmetic_batch,
         "Memoised (cold)": cold_cache_batch,
         "Memoised (warm)": warm_cache_batch,
@@ -155,6 +162,15 @@ def benchmark_iteration_counts() -> None:
         "Vectorised (cold)": cold_vectorised_batch,
         "Vectorised (warm)": warm_vectorised_batch,
     }
+
+    # Reference counts avoid sequence-list allocation. This untimed preflight
+    # checks every variant and fully populates the warm cache, even under -O.
+    expected = reference_batch()
+    for name, operation in workloads.items():
+        if name != "Reference" and operation() != expected:
+            raise RuntimeError(f"{name} iteration counts differ from the reference")
+    if len(warm_cache) != 8992:
+        raise RuntimeError("warm memoised cache is not fully populated")
 
     results = {}
     for name, operation in workloads.items():
@@ -168,8 +184,9 @@ def benchmark_iteration_counts() -> None:
         results,
         unit="ms/batch",
         scale=1e3,
-        baseline="Arithmetic",
+        baseline="Reference",
     )
+
 
 if __name__ == "__main__":
     print("Kaprekar step and iteration-count benchmarks")

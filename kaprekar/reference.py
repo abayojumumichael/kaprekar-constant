@@ -67,6 +67,28 @@ def kaprekar_iterations(sequence: list[int]) -> int:
     return len(sequence) - 1
 
 
+def kaprekar_iterations_reference(n: int) -> int:
+    """Count transitions using the string-based step, without storing a sequence.
+
+    No counts are memoised. Starting at 6174 returns zero, and each other
+    eligible start is processed until it reaches the fixed point.
+
+    Raises:
+        TypeError: If n is not an integer or is a boolean.
+        ValueError: If n is outside [1000, 9999] or has only one distinct digit.
+    """
+    validate_input(n)
+
+    iterations = 0
+    successor = n
+
+    while successor != KAPREKARS_CONSTANT:
+        successor = kaprekar_step(successor)
+        iterations += 1
+
+    return iterations
+
+
 def generate_dataset() -> pd.DataFrame:
     """Return one row per eligible four-digit starting integer.
 
