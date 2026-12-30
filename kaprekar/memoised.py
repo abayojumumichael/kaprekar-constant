@@ -1,3 +1,11 @@
+"""Memoised transition counts using arithmetic steps and shared convergence paths.
+
+The caller owns and reuses a cache seeded with {6174: 0}. Recursive evaluation
+stores remaining counts for visited states, including intermediate values
+below 1000. The public counter validates starting values and the fixed-point
+seed; other cached counts are trusted.
+"""
+
 from numbers import Integral
 
 from kaprekar.arithmetic import kaprekar_step_arithmetic
@@ -42,4 +50,3 @@ def kaprekar_iterations_remaining(n: int, cache: dict[int, int]) -> int:
         raise ValueError("cache must contain the fixed-point seed {6174: 0}")
 
     return _iterations_remaining(n, cache)
-    
