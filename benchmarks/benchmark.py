@@ -1,8 +1,10 @@
 """Compare single-step and full-population iteration-count implementations."""
 
+import csv
 import platform
 import timeit
 from collections.abc import Callable
+from pathlib import Path
 from statistics import mean, stdev
 
 import numpy as np
@@ -65,6 +67,48 @@ def _print_results(
             f"{name:<{label_width}} {average * scale:>18,.4f} "
             f"{deviation * scale:>18,.4f} {speedup:>11.2f}x"
         )
+
+
+def _export_iteration_counts(
+    results: dict[str, tuple[float, float]],
+    *,
+    batch_size: int,
+    output_path: Path,
+) -> None:
+    """Write measured means and sample SDs to CSV, replacing the previous file.
+
+    Input timings are seconds per batch; exported timings are milliseconds
+    per batch. Numeric values retain full precision rather than display rounding.
+    """
+    reference_average = results["Reference"][0]
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with output_path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=[
+            "implementation", "cache_state", "batch_size", "mean_ms", "std_ms",
+            "speedup",
+        ])
+        writer.writeheader()
+
+        for label, (average, deviation) in results.items():
+            if label.endswith(" (cold)"):
+                implementation = label.removesuffix(" (cold)")
+                cache_state = "cold"
+            elif label.endswith(" (warm)"):
+                implementation = label.removesuffix(" (warm)")
+                cache_state = "warm"
+            else:
+                implementation = label
+                cache_state = "not applicable"
+
+            writer.writerow({
+                "implementation": implementation,
+                "cache_state": cache_state,
+                "batch_size": batch_size,
+                "mean_ms": average * 1e3,
+                "std_ms": deviation * 1e3,
+                "speedup": reference_average / average,
+            })
 
 
 def benchmark_single_step() -> None:
@@ -186,6 +230,11 @@ def benchmark_iteration_counts() -> None:
         scale=1e3,
         baseline="Reference",
     )
+    output_path = Path(__file__).resolve().parent / "results" / "iteration_counts.csv"
+    _export_iteration_counts(
+        results, batch_size=len(valid_inputs), output_path=output_path
+    )
+    print(f"\nSaved iteration-count results: {output_path}")
 
 
 if __name__ == "__main__":
