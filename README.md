@@ -5,9 +5,10 @@ Kaprekar's constant (6174) using Python.
 
 ## Overview
 
-This project investigates the convergence behaviour
-of Kaprekar's routine across all valid four-digit
-integers.
+This project investigates the convergence behaviour of Kaprekar's routine
+across all eligible four-digit integers, then examines how mathematical
+structure, shared convergence paths and numerical computing improve
+iteration-count performance.
 
 ## Current Progress
 
@@ -22,6 +23,8 @@ integers.
 - A 54-entry digit-difference lookup table with exhaustive equivalence checks
 - NumPy-vectorised batch validation and lookup
 - Comparative iteration-count benchmarks using a string-based reference baseline
+- A performance investigation using exported results, with cold/warm comparisons,
+  runtime variability, speedup visualisations and explicit measurement limitations
 
 ## Key Findings
 
@@ -55,7 +58,9 @@ kaprekar-constant/
 │   └── test_implementations.py
 ├── benchmarks/
 │   ├── __init__.py
-│   └── benchmark.py
+│   ├── benchmark.py
+│   └── results/
+│       └── iteration_counts.csv
 ├── notebooks/
 │   ├── analysis.ipynb
 │   └── optimisation.ipynb
@@ -78,9 +83,15 @@ zeros. Its shared `digit_differences()` helper supplies the outer and inner
 sorted-digit differences used by both arithmetic steps and lookup queries.
 The tests also check reference, arithmetic, memoised, lookup and vectorised
 iteration counts across all 8,991 eligible starts. `kaprekar/memoised.py` caches
-the remaining count
-for each visited state, while `kaprekar/lookup.py` groups starts by their digit
-differences. The optimisation notebook is available for recording further analysis.
+the remaining count for each visited state, while `kaprekar/lookup.py` groups
+starts by their digit differences. `kaprekar/vectorised.py` applies digit
+extraction, sorting and dense-array lookup to complete NumPy batches.
+
+The [optimisation notebook](notebooks/optimisation.ipynb) explains the motivation,
+mathematical reasoning, measured performance and trade-offs of each approach.
+It validates and analyses the saved benchmark CSV, with separate cold and warm
+results, runtime error bars and reference-relative speedups. It references
+the package implementations and executes independently of the benchmark suite.
 
 ## Memoised Iteration Counts
 
@@ -172,23 +183,38 @@ python -m pip install -r requirements.txt
 python -m ipykernel install --user --name kaprekar --display-name "Kaprekar (Python 3.15.2)"
 ```
 
-## Running the Notebook
+## Running the Notebooks
 
-With the virtual environment activated, launch the notebook from
-the project root:
+With the virtual environment activated, launch the
+[analysis notebook](notebooks/analysis.ipynb) from the project root:
 
 ```bash
 python -m notebook notebooks/analysis.ipynb
 ```
 
-In Jupyter, select **Kaprekar (Python 3.15.2)** as the kernel.
-Restart the kernel and run all cells from top to bottom to regenerate
-the dataset, execute the analysis assertions, and display the analysis
-and figures. Save the notebook after execution to retain its outputs.
+Running its cells regenerates the convergence dataset, checks the analysis
+assertions and produces the statistical and graph visualisations.
+
+To reproduce the performance analysis from the saved measurements, open
+the [optimisation notebook](notebooks/optimisation.ipynb):
+
+```bash
+python -m notebook notebooks/optimisation.ipynb
+```
+
+Keep `benchmarks/results/iteration_counts.csv` in its documented location.
+The notebook loads this file, checks its internal consistency and derives
+comparison tables, figures and summary calculations from it. Running the
+benchmark suite is not required to reproduce its tables and figures.
+
+In either notebook, select **Kaprekar (Python 3.15.2)** as the kernel, then
+restart the kernel and run all cells from top to bottom. Save after execution
+to retain the outputs for viewing on GitHub.
 
 The setup cells support kernels started in either the project root or the
-`notebooks/` directory. `notebooks/optimisation.ipynb` provides a separate
-workspace for the upcoming benchmarking and optimisation stage.
+`notebooks/` directory. The optimisation investigation covers methodology,
+correctness, arithmetic, memoisation, difference-pair lookup, NumPy
+vectorisation, comparative performance and engineering limitations.
 
 To stop the notebook server, press `Ctrl+C` in the terminal. Run
 `deactivate` when finished to leave the virtual environment.
@@ -229,7 +255,8 @@ dependency is required. The current suite contains 52 tests.
 
 ## Benchmark Entry Point
 
-Run the benchmark module from the project root so package imports resolve:
+To collect new measurements, run the benchmark module from the project root
+so package imports resolve:
 
 ```bash
 python -m benchmarks.benchmark
@@ -290,8 +317,39 @@ creation, statistical analysis and plotting.
 Implementations are measured sequentially in their listed order. Python and
 system details are printed alongside the results. Compare repeated runs on the
 same machine under similar load; a single run does not establish a universal
-speedup. The current runner prints summaries and does not export result files.
+speedup.
+
+### Exported Iteration-Count Results
+
+After printing its summaries, the runner writes the eight iteration-count
+results to [benchmarks/results/iteration_counts.csv](benchmarks/results/iteration_counts.csv).
+It creates the directory if needed and **overwrites the previous CSV**.
+Only the iteration-count comparison is exported; the single-step and one-step
+batch comparisons remain terminal output.
+
+| Column | Description |
+|---|---|
+| `implementation` | Algorithm name: Reference, Arithmetic, Memoised, Lookup or Vectorised |
+| `cache_state` | `cold`, `warm` or `not applicable` |
+| `batch_size` | Number of starting integers per batch; currently 8,991 |
+| `mean_ms` | Mean execution time per batch, in milliseconds |
+| `std_ms` | Sample standard deviation across per-batch repeat averages, in milliseconds |
+| `speedup` | Reference mean divided by the implementation mean |
+
+The CSV retains numeric precision rather than terminal display rounding.
+The [optimisation notebook](notebooks/optimisation.ipynb) reads these results
+and keeps cold and warm workloads distinct. Runtime error bars show one
+sample standard deviation; they are not confidence intervals.
+
+The saved CSV supports reproduction of the analysis, but does not record raw
+repetitions, repetition counts, software versions or hardware details. The
+settings above describe the current runner; printed Python and system details
+are not retained in the export. Reproducing the original timing conditions is
+therefore limited by missing historical metadata. No speedup uncertainty
+intervals or memory measurements are inferred from the saved results.
 
 ## Status
 
-Work in progress.
+Convergence analysis and the fixed-population performance investigation are
+complete. Batch-size scaling and crossover analysis are deferred to a later
+stage.
