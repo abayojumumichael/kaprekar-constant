@@ -2,6 +2,7 @@
 
 import platform
 import timeit
+import numpy as np
 from collections.abc import Callable
 from statistics import mean, stdev
 
@@ -15,6 +16,7 @@ from kaprekar.reference import (
     )
 from kaprekar.memoised import kaprekar_iterations_remaining
 from kaprekar.lookup import build_lookup_table, kaprekar_iterations_lookup
+from kaprekar.vectorised import build_lookup_array, kaprekar_iterations_vectorised
 
 IMPLEMENTATIONS = {
     "Reference": kaprekar_step,
@@ -99,6 +101,7 @@ def benchmark_iteration_counts() -> None:
         n for n in range(1000, 10000) 
         if len(set(str(n))) > 1
     ]
+    input_array = np.array(valid_inputs, dtype=np.int64)
     
     number, repeat = 100, 7
 
@@ -129,6 +132,14 @@ def benchmark_iteration_counts() -> None:
     def warm_lookup_batch():
         return [kaprekar_iterations_lookup(n, warm_table) for n in valid_inputs]
 
+    def cold_vectorised_batch():
+        lookup_array = build_lookup_array()
+        return kaprekar_iterations_vectorised(input_array, lookup_array).tolist()
+
+    warm_lookup_array = build_lookup_array()
+    def warm_vectorised_batch():
+        return kaprekar_iterations_vectorised(input_array, warm_lookup_array).tolist()
+
     print(f"\nIteration counts: {len(valid_inputs):,} eligible starting integers")
     print(f"{repeat} repeats; {number:,} population batches per repeat")
     print("Includes validation, iteration and output-list construction.")
@@ -140,7 +151,9 @@ def benchmark_iteration_counts() -> None:
         "Memoised (cold)": cold_cache_batch,
         "Memoised (warm)": warm_cache_batch,
         "Lookup (cold)": cold_lookup_batch,
-        "Lookup (warm)": warm_lookup_batch
+        "Lookup (warm)": warm_lookup_batch,
+        "Vectorised (cold)": cold_vectorised_batch,
+        "Vectorised (warm)": warm_vectorised_batch,
     }
 
     results = {}
